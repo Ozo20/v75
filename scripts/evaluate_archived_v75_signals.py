@@ -34,7 +34,7 @@ def normalize(values):
     return {start: value / total for start, value in values.items()}
 
 
-def evaluate(directory):
+def evaluate(directory, *, budget_nok=None):
     sources = {}
 
     def read(name, *, url=None):
@@ -57,6 +57,12 @@ def evaluate(directory):
     prediction = read("archive/" + prediction_name)
     ticket = read("archive/" + ticket_name)
     point = ticket["selectedFrontierPoint"]
+    if budget_nok is not None:
+        matches = [point for point in ticket["budgetFrontier"] if point["budgetNok"] == budget_nok]
+        require(len(matches) == 1, f"Expected one archived frontier point for {budget_nok} NOK")
+        point, = matches
+    require(point["actualCostNok"] == point["actualRows"] * ticket["rowPriceNok"]
+            and 0 < point["actualCostNok"] <= point["budgetNok"], "Invalid archived coupon cost")
     race_day, pool_key = meeting["raceDayKey"], meeting["poolKey"]
     race_keys = meeting["raceKeys"]
     cutoff = aware_time(archive["run-manifest.json"]["lastModified"])
