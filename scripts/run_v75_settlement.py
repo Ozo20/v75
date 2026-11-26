@@ -32,6 +32,10 @@ class Pending(Exception):
     """The required input is still unavailable."""
 
 
+class PublishedReportConflict(ValueError):
+    """An immutable published report differs from replay."""
+
+
 class AtomicLocalStore(LocalImmutableObjectStore):
     def put_if_absent(self, key, body, *, content_type):
         path = self.path_for(key)
@@ -223,7 +227,7 @@ def settle_date(meeting_date, *, archive_store, fixtures, fixture_payouts, sink,
             return {"status": "CREATED", "key": key, "reportStatus": report["status"]}
         if sink.get_bytes(key) == body:
             return {"status": "UNCHANGED", "key": key, "reportStatus": report["status"]}
-        raise ValueError(f"Published report differs from current inputs or evaluation: {key}")
+        raise PublishedReportConflict(f"Published report differs from current inputs or evaluation: {key}")
 
 
 def main():
@@ -261,6 +265,8 @@ def main():
                                  fixture_payouts=args.fixture_payouts, sink=sink, now=now)
         except Pending as exc:
             result = {"status": "PENDING", "reason": str(exc)}
+        except PublishedReportConflict as exc:
+            result = {"status": "REVIEW_REQUIRED", "reason": str(exc)}
         except (OSError, URLError, BotoCoreError, ClientError) as exc:
             result = {"status": "RETRY", "reason": type(exc).__name__}
             failed = True
