@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import random
 import os
 import sys
 from datetime import datetime
@@ -96,12 +98,34 @@ class Boto3ObjectStore:
             aws_secret_access_key=
                 secret_access_key,
             config=Config(
+                retries={"mode": "standard", "total_max_attempts": 5},
+                connect_timeout=10,
+                read_timeout=30,
                 s3={
                     "addressing_style":
                         "path",
                 }
             ),
         )
+        self.client.meta.events.register(
+            "needs-retry.s3", self._retry_request_canceled
+        )
+
+    @staticmethod
+    def _retry_request_canceled(response=None, attempts=1, **kwargs):
+        # Botocore handles ordinary transient transport and HTTP errors.
+        # Extend its policy for the S3-compatible provider's cancellation.
+        if response is None or attempts >= 5:
+            return None
+        error = response[1].get("Error", {})
+        if error.get("Code") != "RequestCanceled":
+            return None
+        delay = random.uniform(0.5, 1.0) * 2 ** (attempts - 1)
+        logging.getLogger(__name__).warning(
+            "S3 RequestCanceled; retry attempt %s in %.2fs",
+            attempts + 1, delay,
+        )
+        return delay
 
     @classmethod
     def from_env(
