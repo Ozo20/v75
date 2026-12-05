@@ -9,7 +9,7 @@ if (start < 0 || end < 0) throw new Error("Discovery gate missing");
 const gate = new Function("state", "capturedAt", "localMinute", "targetNeedsTimezoneUpgrade",
   source.slice(start, end) + "\nreturn discoveryDue;");
 const now = "2026-12-05T12:00:00Z";
-const empty = (lastDiscoveryAt: string) => ({target:null, meetings:[], lastDiscoveryAt});
+const empty = (lastDiscoveryAt: string) => ({calendarValidated:true,target:null, meetings:[], lastDiscoveryAt});
 test("first startup", () => expect(gate(null,now,5,false)).toBe(true));
 test("confirmed empty sleeps even at half hour", () => expect(gate(empty("2026-12-05T07:00:00Z"),now,0,false)).toBe(false));
 test("exact six hour boundary", () => expect(gate(empty("2026-12-05T06:00:00Z"),now,5,false)).toBe(true));
@@ -35,6 +35,40 @@ test("all code outside approved discovery and read changes remains byte-identica
     .replace("await retryHttp(() => fetch(", "await fetch(")
     .replace("  }));\n\n  const text", "  });\n\n  const text")
     .replace("    signal: AbortSignal.timeout(15000),\n", "");
-  expect(normalized).toBe(baseline.slice(0,originalStart));
-  expect(source.slice(end)).toBe(baseline.slice(originalEnd));
+  expect(normalized
+    .replace('    throw new Error("Unexpected race-day group shape");\n  });\n\n  const meetings: Json[] = [];','    return [];\n  });\n\n  const meetings: Json[] = [];')
+    .replace('    if (!raceDay || typeof raceDay.countryIsoCode !== "string" || typeof raceDay.isDomestic !== "boolean" || !Array.isArray(raceDay.pools)) {\n      throw new Error("Incomplete race-day calendar entry");\n    }\n','')
+  ).toBe(baseline.slice(0,originalStart));
+  expect(source.slice(end).replace("    calendarValidated: true,\n", "")).toBe(baseline.slice(originalEnd));
+});
+
+test("legacy empty state requires fresh validation",()=>expect(gate({target:null,meetings:[],lastDiscoveryAt:now},now,5,false)).toBe(true));
+const parserStart=source.indexOf("function unwrap(");
+const parserEnd=source.indexOf("function findValues(",parserStart);
+const parserJs=new Bun.Transpiler({loader:"ts"}).transformSync(source.slice(parserStart,parserEnd));
+const parser=new Function("OSLO","localDate","localDateTime",parserJs+"\nreturn {extractMeetings,selectTarget};")("Europe/Oslo","2026-12-19","2026-12-19T12:00:00");
+test("malformed calendar cannot become empty",()=>{
+  for(const payload of [[{}],{success:false},[{raceDays:[{}]}]]) expect(()=>parser.extractMeetings(payload)).toThrow();
+});
+test("valid empty calendar shapes",()=>{
+  expect(parser.extractMeetings([])).toEqual([]);
+  expect(parser.extractMeetings({success:true,result:[{raceDays:[]}]})).toEqual([]);
+});
+test("fourteen day simulated pause then new target",()=>{
+  const initial=Date.parse("2026-12-05T12:00:00Z");
+  let state:any=null;let checks=0;
+  for(let minutes=0;minutes<14*24*60;minutes+=5){
+    const iso=new Date(initial+minutes*60000).toISOString();
+    if(gate(state,iso,minutes%60,false)){
+      checks++;
+      state={calendarValidated:true,target:null,meetings:parser.extractMeetings([]),lastDiscoveryAt:iso};
+    }
+  }
+  expect(checks).toBe(56);
+  const iso=new Date(initial+14*86400000).toISOString();
+  expect(gate(state,iso,0,false)).toBe(true);
+  const meetings=parser.extractMeetings([{raceDayKey:"TEST_2026-12-20",countryIsoCode:"NO",isDomestic:true,pools:[{product:"V75",raceNumbers:[1,2,3,4,5,6,7]}],races:[{raceNumber:1,startTime:"2026-12-20T15:00:00"}]}]);
+  const target=parser.selectTarget(meetings);
+  expect(target.startTime).toBe("2026-12-20T15:00:00+01:00");
+  expect(gate({target,meetings,lastDiscoveryAt:iso,calendarValidated:true},iso,0,false)).toBe(true);
 });
