@@ -1,4 +1,6 @@
 import unittest
+import json
+from unittest.mock import Mock
 from datetime import datetime, timezone
 from unittest.mock import patch
 from v75_calendar_observation import observe_target
@@ -43,6 +45,33 @@ class CalendarObservationTests(unittest.TestCase):
                 self.assertEqual(result["state"], "SYNC_COMPLETE")
                 self.assertEqual(result["calendarObservation"]["status"], "PAST_TARGET_DATE")
                 listing.assert_called_once()
+
+    def test_production_start_time_schema(self):
+        for runner, key in ((market, "state/upcoming.json"), (stalltips, "state/current-pre-race.json")):
+            with self.subTest(runner=runner.__name__):
+                store = Mock()
+                store.get_bytes.return_value = json.dumps({"target": {
+                    "raceDayKey": "TEST_2026-12-05", "raceDate": "2026-12-05",
+                    "startTime": "2026-12-05T18:00:00+01:00",
+                    "startTimeLocal": "2026-12-05T18:00:00",
+                    "scheduledStart": "2026-12-05T19:00:00+01:00"
+                }}).encode()
+                target = runner.load_target(store=store, state_key=key)
+                store.get_bytes.assert_called_once_with(key)
+                self.assertEqual(target["scheduledStart"], "2026-12-05T18:00:00+01:00")
+                result = observe_target(target, self.now)
+                self.assertEqual(result["hoursToStart"], 5)
+                self.assertFalse(result["enforced"])
+
+    def test_legacy_start_time_schema(self):
+        for runner in (market, stalltips):
+            store = Mock()
+            store.get_bytes.return_value = json.dumps({"target": {
+                "raceDayKey": "TEST_2026-12-05", "raceDate": "2026-12-05",
+                "scheduledStart": "2026-12-05T18:00:00+01:00"
+            }}).encode()
+            target = runner.load_target(store=store, state_key="state/test.json")
+            self.assertEqual(observe_target(target, self.now)["hoursToStart"], 5)
 
 if __name__ == "__main__":
     unittest.main()
