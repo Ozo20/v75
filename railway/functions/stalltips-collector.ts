@@ -315,8 +315,37 @@ async function retryHttp(operation: () => Promise<Response>, wait = (ms: number)
   }
 }
 
+// Conditional S3 update: never shorten a concurrent provider cooldown.
+async function extendCooldown(key: string, payload: Json): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let etag: string | undefined;
+    let existing: Json = null;
+    try {
+      const result = await retryRead(() => s3.send(new GetObjectCommand({Bucket: bucket, Key: key})));
+      etag = result.ETag;
+      if (!etag || !result.Body) throw new Error("Missing cooldown object version");
+      existing = JSON.parse(await result.Body.transformToString());
+      const previous = Date.parse(existing?.notBefore ?? "");
+      if (!Number.isFinite(previous)) throw new Error("Invalid HTTP cooldown state");
+      if (previous >= Date.parse(payload.notBefore)) return;
+    } catch (error: any) {
+      if (error?.$metadata?.httpStatusCode !== 404 && error?.name !== "NoSuchKey") throw error;
+    }
+    try {
+      await s3.send(new PutObjectCommand({
+        Bucket: bucket, Key: key, Body: JSON.stringify(payload),
+        ContentType: "application/json",
+        ...(etag ? {IfMatch: etag} : {IfNoneMatch: "*"}),
+      }));
+      return;
+    } catch (error: any) {
+      if (![409, 412].includes(error?.$metadata?.httpStatusCode) || attempt === 4) throw error;
+    }
+  }
+}
+
 // Persist provider cooldown separately from calendar and capture state.
-async function persistentHttp(operation: () => Promise<Response>, read = getJson, write = putJson, clock = Date.now, stop = () => process.exit(0), retry = retryHttp): Promise<Response> {
+async function persistentHttp(operation: () => Promise<Response>, read = getJson, write = extendCooldown, clock = Date.now, stop = () => process.exit(0), retry = retryHttp): Promise<Response> {
   const key = "state/http-cooldown/stalltips.json";
   const prior = await read(key);
   const until = prior === null ? 0 : Date.parse(prior.notBefore ?? "");
@@ -332,10 +361,7 @@ async function persistentHttp(operation: () => Promise<Response>, read = getJson
     const nowMs = clock();
     const deadline = header === null ? NaN : /^\d+$/.test(header.trim()) ? nowMs + Number(header) * 1000 : Date.parse(header);
     if (Number.isFinite(deadline) && deadline > nowMs && deadline <= 8640000000000000) {
-      const latest = await read(key);
-      const previous = latest === null ? 0 : Date.parse(latest.notBefore ?? "");
-      if (!Number.isFinite(previous)) throw new Error("Invalid HTTP cooldown state");
-      const notBefore = new Date(Math.max(deadline, previous)).toISOString();
+      const notBefore = new Date(deadline).toISOString();
       await write(key, {schemaVersion: "1.0", notBefore, httpStatus: response.status});
       console.log("STATUS: HTTP_COOLDOWN_SAVED", key, notBefore);
       await response.body?.cancel();
