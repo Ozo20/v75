@@ -44,3 +44,12 @@ test("explicit full date coverage persists in state and manifest",async()=>{
   expect(f.storage.get("state/upcoming.json").calendarCoverageComplete).toBe(true);
   expect(f.storage.get("discovery/2026-12-05/test/manifest.json").calendarCoverageComplete).toBe(true);
 });
+
+test("partial calendar omitting known future target preserves state",async()=>{
+ const f=fixture([]);
+ const prior={...f.original,target:{raceDayKey:"TEST_2026-12-06",raceDate:"2026-12-06",startTime:"2026-12-06T19:00:00+01:00"}};
+ f.storage.set("state/upcoming.json",prior);
+ await expect(f.execute()).rejects.toThrow("Incomplete calendar omits known future target");
+ expect(f.writes).toEqual([]);
+ expect(f.storage.get("state/upcoming.json")).toEqual(prior);
+});
