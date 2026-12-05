@@ -294,8 +294,29 @@ function endpointFor(candidate: DraftCandidate): string {
   return "https://www.rikstoto.no/api/lyntoto/draft?betData=" + encodeURIComponent(betData);
 }
 
+// Bounded retry for read-only HTTP requests; never interpret errors as empty data.
+async function retryHttp(operation: () => Promise<Response>, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    let response: Response;
+    try { response = await operation(); }
+    catch (error: any) {
+      if (attempt >= 3 || !["TypeError", "TimeoutError", "AbortError"].includes(error?.name)) throw error;
+      await wait(1000 * 2 ** (attempt - 1));
+      continue;
+    }
+    if (attempt >= 3 || ![429, 500, 502, 503, 504].includes(response.status)) return response;
+    const header = response.headers.get("Retry-After");
+    const seconds = header === null ? NaN : Number(header);
+    const delay = header === null ? NaN : Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+    // Do not retry earlier than requested; defer long waits to the next cron.
+    if (Number.isFinite(delay) && delay > 30000) return response;
+    await response.body?.cancel();
+    await wait(Math.max(1000 * 2 ** (attempt - 1), Number.isFinite(delay) ? delay : 0));
+  }
+}
+
 async function fetchDraft(candidate: DraftCandidate) {
-  const response = await fetch(endpointFor(candidate), {
+  const response = await retryHttp(() => fetch(endpointFor(candidate), {
     headers: {
       Accept: "application/json",
       "Accept-Language": "nb-NO,nb;q=0.9",
@@ -303,7 +324,7 @@ async function fetchDraft(candidate: DraftCandidate) {
       "User-Agent": "Mozilla/5.0 (compatible; V75StalltipsCollector/1.0)",
     },
     signal: AbortSignal.timeout(10000),
-  });
+  }));
   if (!response.ok) throw new Error(`Stalltips draft HTTP ${response.status}`);
   const rawBody = new Uint8Array(await response.arrayBuffer());
   const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody));
