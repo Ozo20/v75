@@ -329,15 +329,21 @@ function extractMeetings(payload: Json): Json[] {
       null;
 
     if (typeof raceDayKey !== "string" || !raceDayKey) {
-      continue;
+      throw new Error("Missing domestic race-day identity");
     }
 
     for (const pool of raceDay?.pools ?? []) {
-      if (pool?.product !== "V75") continue;
+      if (!pool || typeof pool.product !== "string" || !pool.product) {
+        throw new Error("Invalid domestic pool identity");
+      }
+      if (pool.product !== "V75") continue;
 
       const raceNumbers = numericRaceNumbers(pool);
 
-      if (raceNumbers.length !== 7) continue;
+      if (raceNumbers.length !== 7 || new Set(raceNumbers).size !== 7 ||
+          raceNumbers.some(n => !Number.isInteger(n) || n <= 0)) {
+        throw new Error("Invalid domestic V75 race numbers");
+      }
 
       const sortedRaceNumbers = [...raceNumbers].sort(
         (a, b) => a - b,
