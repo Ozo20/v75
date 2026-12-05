@@ -87,14 +87,27 @@ async function putJson(key: string, payload: Json): Promise<void> {
   );
 }
 
+// Retry only explicitly transient S3 read failures; writes retain existing semantics.
+async function retryRead<T>(operation: () => Promise<T>, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await operation(); }
+    catch (error: any) {
+      const code = String(error?.name ?? "");
+      if (attempt >= 3 || code !== "RequestCanceled") throw error;
+      console.warn("STATUS: S3_READ_RETRY", attempt);
+      await wait(1000 * 2 ** (attempt - 1));
+    }
+  }
+}
+
 async function getJson(key: string): Promise<Json | null> {
   try {
-    const response = await s3.send(
+    const response = await retryRead(() => s3.send(
       new GetObjectCommand({
         Bucket: bucket,
         Key: key,
       }),
-    );
+    ));
     if (!response.Body) return null;
     return JSON.parse(await response.Body.transformToString());
   } catch (error: any) {
@@ -114,6 +127,7 @@ async function getApi(path: string): Promise<{
   json: Json;
 }> {
   const response = await fetch(BASE + path, {
+    signal: AbortSignal.timeout(15000),
     headers: {
       Accept: "application/json",
       "Accept-Language": "nb-NO,nb;q=0.9",
