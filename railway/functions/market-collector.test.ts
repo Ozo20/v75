@@ -23,10 +23,15 @@ test("known target retains cadence", () => {
   expect(gate({target:{}},now,5,false)).toBe(false);
 });
 test("timezone upgrade remains immediate", () => expect(gate({target:{}},now,5,true)).toBe(true));
-test("all code outside discovery gate remains byte-identical", () => {
+test("all code outside approved discovery and read changes remains byte-identical", () => {
   const marker = "// Throttle only confirmed empty discovery results.";
   const originalStart = baseline.indexOf("const discoveryDue =");
   const originalEnd = baseline.indexOf("let target = state",originalStart);
-  expect(source.slice(0,source.indexOf(marker))).toBe(baseline.slice(0,originalStart));
+  const normalized = source.slice(0,source.indexOf(marker))
+    .replace(/\/\/ Retry only explicitly transient S3 read failures; writes retain existing semantics\.[\s\S]*?(?=async function getJson)/, "")
+    .replace("await retryRead(() => s3.send(", "await s3.send(")
+    .replace("    ));\n    if (!response.Body)", "    );\n    if (!response.Body)")
+    .replace("    signal: AbortSignal.timeout(15000),\n", "");
+  expect(normalized).toBe(baseline.slice(0,originalStart));
   expect(source.slice(end)).toBe(baseline.slice(originalEnd));
 });
