@@ -38,6 +38,9 @@ test("all code outside approved discovery and read changes remains byte-identica
   expect(normalized
     .replace('    throw new Error("Unexpected race-day group shape");\n  });\n\n  const meetings: Json[] = [];','    return [];\n  });\n\n  const meetings: Json[] = [];')
     .replace('    if (!raceDay || typeof raceDay.countryIsoCode !== "string" || typeof raceDay.isDomestic !== "boolean" || !Array.isArray(raceDay.pools)) {\n      throw new Error("Incomplete race-day calendar entry");\n    }\n','')
+    .replace('throw new Error("Missing domestic race-day identity");','continue;')
+    .replace('      if (!pool || typeof pool.product !== "string" || !pool.product) {\n        throw new Error("Invalid domestic pool identity");\n      }\n      if (pool.product !== "V75") continue;', '      if (pool?.product !== "V75") continue;')
+    .replace('if (raceNumbers.length !== 7 || new Set(raceNumbers).size !== 7 ||\n          raceNumbers.some(n => !Number.isInteger(n) || n <= 0)) {\n        throw new Error("Invalid domestic V75 race numbers");\n      }','if (raceNumbers.length !== 7) continue;')
   ).toBe(baseline.slice(0,originalStart));
   expect(source.slice(end).replace("    calendarValidated: true,\n", "")).toBe(baseline.slice(originalEnd));
 });
@@ -71,4 +74,13 @@ test("fourteen day simulated pause then new target",()=>{
   const target=parser.selectTarget(meetings);
   expect(target.startTime).toBe("2026-12-20T15:00:00+01:00");
   expect(gate({target,meetings,lastDiscoveryAt:iso,calendarValidated:true},iso,0,false)).toBe(true);
+});
+
+test("malformed domestic pools cannot become empty calendar",()=>{
+  for(const pool of [null,{}, {product:"V75",raceNumbers:[1,2,3]}, {product:"V75",raceNumbers:[1,2,3,4,5,6,6]}, {product:"V75",raceNumbers:[0,1,2,3,4,5,6]}]){
+    expect(()=>parser.extractMeetings([{raceDayKey:"TEST_2026-12-20",countryIsoCode:"NO",isDomestic:true,pools:[pool]}])).toThrow();
+  }
+});
+test("missing domestic race-day identity is rejected",()=>{
+  expect(()=>parser.extractMeetings([{raceDays:[{countryIsoCode:"NO",isDomestic:true,pools:[]}]}])).toThrow();
 });
