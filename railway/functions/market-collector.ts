@@ -678,6 +678,14 @@ if (discoveryDue) {
   const nextTarget = selectTarget(meetings);
   const calendarCoverageComplete = calendarCoverage(discovery.json, fromDate, toDate);
 
+  // Missing date coverage is not evidence that a previously known meeting vanished.
+  const priorTarget = state?.target;
+  if (priorTarget && Date.parse(priorTarget.startTime ?? "") > capturedMs &&
+      !meetings.some(m => m.raceDayKey === priorTarget.raceDayKey) &&
+      !calendarCoverage(discovery.json, priorTarget.raceDate, priorTarget.raceDate)) {
+    throw new Error("Incomplete calendar omits known future target");
+  }
+
   const discoveryBase = `discovery/${localDate}/${stamp}`;
 
   await putText(
