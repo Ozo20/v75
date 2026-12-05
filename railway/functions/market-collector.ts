@@ -142,12 +142,43 @@ async function retryHttp(operation: () => Promise<Response>, wait = (ms: number)
   }
 }
 
+// Persist provider cooldown separately from calendar and capture state.
+async function persistentHttp(operation: () => Promise<Response>, read = getJson, write = putJson, clock = Date.now, stop = () => process.exit(0), retry = retryHttp): Promise<Response> {
+  const key = "state/http-cooldown/market.json";
+  const prior = await read(key);
+  const until = prior === null ? 0 : Date.parse(prior.notBefore ?? "");
+  if (!Number.isFinite(until)) throw new Error("Invalid HTTP cooldown state");
+  if (until > clock()) {
+    console.log("STATUS: HTTP_COOLDOWN_ACTIVE", key, prior.notBefore);
+    stop();
+    throw new Error("Cooldown stop returned");
+  }
+  const response = await retry(operation);
+  if ([429, 503].includes(response.status)) {
+    const header = response.headers.get("Retry-After");
+    const nowMs = clock();
+    const deadline = header === null ? NaN : /^\d+$/.test(header.trim()) ? nowMs + Number(header) * 1000 : Date.parse(header);
+    if (Number.isFinite(deadline) && deadline > nowMs && deadline <= 8640000000000000) {
+      const latest = await read(key);
+      const previous = latest === null ? 0 : Date.parse(latest.notBefore ?? "");
+      if (!Number.isFinite(previous)) throw new Error("Invalid HTTP cooldown state");
+      const notBefore = new Date(Math.max(deadline, previous)).toISOString();
+      await write(key, {schemaVersion: "1.0", notBefore, httpStatus: response.status});
+      console.log("STATUS: HTTP_COOLDOWN_SAVED", key, notBefore);
+      await response.body?.cancel();
+      stop();
+      throw new Error("Cooldown stop returned");
+    }
+  }
+  return response;
+}
+
 async function getApi(path: string): Promise<{
   status: number;
   text: string;
   json: Json;
 }> {
-  const response = await retryHttp(() => fetch(BASE + path, {
+  const response = await persistentHttp(() => fetch(BASE + path, {
     signal: AbortSignal.timeout(15000),
     headers: {
       Accept: "application/json",
