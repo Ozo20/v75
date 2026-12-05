@@ -9,7 +9,7 @@ if (start < 0 || end < 0) throw new Error("Discovery gate missing");
 const gate = new Function("state", "capturedAt", "localMinute", "targetNeedsTimezoneUpgrade",
   source.slice(start, end) + "\nreturn discoveryDue;");
 const now = "2026-12-05T12:00:00Z";
-const empty = (lastDiscoveryAt: string) => ({calendarValidated:true,target:null, meetings:[], lastDiscoveryAt});
+const empty = (lastDiscoveryAt: string) => ({calendarValidated:true,calendarCoverageComplete:true,target:null, meetings:[], lastDiscoveryAt});
 test("first startup", () => expect(gate(null,now,5,false)).toBe(true));
 test("confirmed empty sleeps even at half hour", () => expect(gate(empty("2026-12-05T07:00:00Z"),now,0,false)).toBe(false));
 test("exact six hour boundary", () => expect(gate(empty("2026-12-05T06:00:00Z"),now,5,false)).toBe(true));
@@ -36,6 +36,7 @@ test("all code outside approved discovery and read changes remains byte-identica
     .replace("  }));\n\n  const text", "  });\n\n  const text")
     .replace("    signal: AbortSignal.timeout(15000),\n", "");
   expect(normalized
+    .replace(/\/\/ Only explicit date groups establish coverage;[\s\S]*?(?=function selectTarget)/, "")
     .replace("let capturedAt =", "const capturedAt =")
     .replace("let localDate =", "const localDate =")
     .replace("let localDateTime =", "const localDateTime =")
@@ -46,14 +47,14 @@ test("all code outside approved discovery and read changes remains byte-identica
     .replace('      if (!pool || typeof pool.product !== "string" || !pool.product) {\n        throw new Error("Invalid domestic pool identity");\n      }\n      if (pool.product !== "V75") continue;', '      if (pool?.product !== "V75") continue;')
     .replace('if (raceNumbers.length !== 7 || new Set(raceNumbers).size !== 7 ||\n          raceNumbers.some(n => !Number.isInteger(n) || n <= 0)) {\n        throw new Error("Invalid domestic V75 race numbers");\n      }','if (raceNumbers.length !== 7) continue;')
   ).toBe(baseline.slice(0,originalStart));
-  expect(source.slice(end).replace("    calendarValidated: true,\n", "").replace(/\/\/ Use completion of the entire response batch,[\s\S]*?(?=const marketResult =)/, "")).toBe(baseline.slice(originalEnd));
+  expect(source.slice(end).replace("    calendarValidated: true,\n", "").replace("  const calendarCoverageComplete = calendarCoverage(discovery.json, fromDate, toDate);\n", "").replace("      calendarCoverageComplete,\n", "").replace("    calendarCoverageComplete,\n", "").replace(/\/\/ Use completion of the entire response batch,[\s\S]*?(?=const marketResult =)/, "")).toBe(baseline.slice(originalEnd));
 });
 
 test("legacy empty state requires fresh validation",()=>expect(gate({target:null,meetings:[],lastDiscoveryAt:now},now,5,false)).toBe(true));
 const parserStart=source.indexOf("function unwrap(");
 const parserEnd=source.indexOf("function findValues(",parserStart);
 const parserJs=new Bun.Transpiler({loader:"ts"}).transformSync(source.slice(parserStart,parserEnd));
-const parser=new Function("OSLO","localDate","localDateTime",parserJs+"\nreturn {extractMeetings,selectTarget};")("Europe/Oslo","2026-12-19","2026-12-19T12:00:00");
+const parser=new Function("OSLO","localDate","localDateTime",parserJs+"\nreturn {extractMeetings,selectTarget,calendarCoverage};")("Europe/Oslo","2026-12-19","2026-12-19T12:00:00");
 test("malformed calendar cannot become empty",()=>{
   for(const payload of [[{}],{success:false},[{raceDays:[{}]}]]) expect(()=>parser.extractMeetings(payload)).toThrow();
 });
@@ -68,7 +69,7 @@ test("fourteen day simulated pause then new target",()=>{
     const iso=new Date(initial+minutes*60000).toISOString();
     if(gate(state,iso,minutes%60,false)){
       checks++;
-      state={calendarValidated:true,target:null,meetings:parser.extractMeetings([]),lastDiscoveryAt:iso};
+      state={calendarValidated:true,calendarCoverageComplete:true,target:null,meetings:parser.extractMeetings([]),lastDiscoveryAt:iso};
     }
   }
   expect(checks).toBe(56);
@@ -87,4 +88,20 @@ test("malformed domestic pools cannot become empty calendar",()=>{
 });
 test("missing domestic race-day identity is rejected",()=>{
   expect(()=>parser.extractMeetings([{raceDays:[{countryIsoCode:"NO",isDomestic:true,pools:[]}]}])).toThrow();
+});
+
+test("partial empty calendar checks every thirty minutes",()=>{
+  const partial={...empty("2026-12-05T11:30:00Z"),calendarCoverageComplete:false};
+  expect(gate(partial,now,0,false)).toBe(true);
+  expect(gate({...partial,lastDiscoveryAt:"2026-12-05T11:30:01Z"},now,0,false)).toBe(false);
+});
+test("legacy validated state without coverage cannot sleep six hours",()=>{
+  expect(gate({calendarValidated:true,target:null,meetings:[],lastDiscoveryAt:"2026-12-05T11:00:00Z"},now,0,false)).toBe(true);
+});
+test("coverage requires every requested date explicitly",()=>{
+  const groups=Array.from({length:8},(_,i)=>({date:"2026-12-"+String(5+i).padStart(2,"0")+"T00:00:00",raceDays:[]}));
+  expect(parser.calendarCoverage({success:true,result:groups},"2026-12-05","2026-12-12")).toBe(true);
+  expect(parser.calendarCoverage({success:true,result:groups.slice(0,1)},"2026-12-05","2026-12-12")).toBe(false);
+  expect(parser.calendarCoverage([],"2026-12-05","2026-12-12")).toBe(false);
+  expect(parser.calendarCoverage(groups.filter((_,i)=>i!==3),"2026-12-05","2026-12-12")).toBe(false);
 });
