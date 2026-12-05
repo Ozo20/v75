@@ -127,7 +127,7 @@ def load_target(
         )
 
     return {
-        **({"scheduledStart": target["scheduledStart"]} if isinstance(target.get("scheduledStart"), str) else {}),
+        **({"scheduledStart": target["startTime"]} if isinstance(target.get("startTime"), str) else {"scheduledStart": target["scheduledStart"]} if isinstance(target.get("scheduledStart"), str) else {}),
         "raceDayKey":
             race_day_key,
         "raceDate":
