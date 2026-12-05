@@ -19,6 +19,7 @@ test("successful empty discovery persists validated state and leaves history",as
   const f=fixture([]);
   await f.execute();
   expect(f.storage.get("state/upcoming.json").calendarValidated).toBe(true);
+  expect(f.storage.get("state/upcoming.json").calendarCoverageComplete).toBe(false);
   expect(f.storage.get("state/upcoming.json").lastDiscoveryAt).toBe("2026-12-05T12:00:00Z");
   expect(f.storage.get("market/historical")).toBe("unchanged");
   expect(f.writes.length).toBe(3);
@@ -34,4 +35,12 @@ test("malformed response preserves last valid state without writes",async()=>{
   await expect(f.execute()).rejects.toThrow();
   expect(f.writes).toEqual([]);
   expect(f.storage.get("state/upcoming.json")).toEqual(f.original);
+});
+
+test("explicit full date coverage persists in state and manifest",async()=>{
+  const groups=Array.from({length:8},(_,i)=>({date:"2026-12-"+String(5+i).padStart(2,"0")+"T00:00:00",raceDays:[]}));
+  const f=fixture({success:true,result:groups});
+  await f.execute();
+  expect(f.storage.get("state/upcoming.json").calendarCoverageComplete).toBe(true);
+  expect(f.storage.get("discovery/2026-12-05/test/manifest.json").calendarCoverageComplete).toBe(true);
 });
