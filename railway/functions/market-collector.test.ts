@@ -31,6 +31,9 @@ test("all code outside approved discovery and read changes remains byte-identica
     .replace(/\/\/ Retry only explicitly transient S3 read failures; writes retain existing semantics\.[\s\S]*?(?=async function getJson)/, "")
     .replace("await retryRead(() => s3.send(", "await s3.send(")
     .replace("    ));\n    if (!response.Body)", "    );\n    if (!response.Body)")
+    .replace(/\/\/ Bounded retry for read-only HTTP requests; never interpret errors as empty data\.[\s\S]*?(?=async function getApi)/, "")
+    .replace("await retryHttp(() => fetch(", "await fetch(")
+    .replace("  }));\n\n  const text", "  });\n\n  const text")
     .replace("    signal: AbortSignal.timeout(15000),\n", "");
   expect(normalized).toBe(baseline.slice(0,originalStart));
   expect(source.slice(end)).toBe(baseline.slice(originalEnd));
