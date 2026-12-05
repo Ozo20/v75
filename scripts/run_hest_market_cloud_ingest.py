@@ -19,6 +19,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import hest_data_foundation as foundation
 import hest_data_s3
+from v75_calendar_observation import observe_target
 import ingest_v75_market_cloud_to_hest as bridge
 
 
@@ -126,6 +127,7 @@ def load_target(
         )
 
     return {
+        **({"scheduledStart": target["scheduledStart"]} if isinstance(target.get("scheduledStart"), str) else {}),
         "raceDayKey":
             race_day_key,
         "raceDate":
@@ -439,6 +441,7 @@ def run_sync(
                     "hest-market-cloud-ingest-v1",
                 "state":
                     "NO_TARGET",
+                "calendarObservation": observe_target(None),
                 "mode":
                     "TARGET",
                 "sourcePrefix":
@@ -533,6 +536,7 @@ def run_sync(
             "hest-market-cloud-ingest-v1",
         "state":
             "SYNC_COMPLETE",
+        "calendarObservation": None if all_market else observe_target(target),
         "mode":
             (
                 "ALL_MARKET"
