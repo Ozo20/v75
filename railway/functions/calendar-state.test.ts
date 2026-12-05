@@ -6,8 +6,8 @@ const end=source.indexOf("function findValues(",start);
 const blockStart=source.indexOf("const stateKey =");
 const blockEnd=source.indexOf("if (!target) {",blockStart);
 if([start,end,blockStart,blockEnd].some(x=>x<0))throw new Error("Missing source block");
-const js=new Bun.Transpiler({loader:"ts"}).transformSync(source.slice(start,end)+"\n"+source.slice(blockStart,blockEnd)+"\nreturn {state,target};");
-const run=new (Object.getPrototypeOf(async function(){}).constructor)("getJson","putJson","putText","getApi","sha256","capturedAt","localDate","localDateTime","localMinute","stamp","OSLO","LOOKAHEAD_DAYS",js);
+const js=new Bun.Transpiler({loader:"ts"}).transformSync("async function executeDiscovery(){\n"+source.slice(start,end)+"\n"+source.slice(blockStart,blockEnd)+"\nreturn {state,target};\n}");
+const run=new (Object.getPrototypeOf(async function(){}).constructor)("getJson","putJson","putText","getApi","sha256","capturedAt","localDate","localDateTime","localMinute","stamp","OSLO","LOOKAHEAD_DAYS",js+"\nreturn await executeDiscovery();");
 function fixture(payload:any, fail=false){
   const original={target:null,meetings:[],calendarValidated:true,lastDiscoveryAt:"2026-12-05T06:00:00Z"};
   const storage=new Map<string,any>([["state/upcoming.json",original],["market/historical", "unchanged"]]);
