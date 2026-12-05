@@ -30,7 +30,7 @@ const s3 = new S3Client({
 const bucket = requiredEnv("V75_S3_BUCKET");
 
 const now = new Date();
-const capturedAt = now.toISOString();
+let capturedAt = now.toISOString();
 const osloParts = new Intl.DateTimeFormat("en-CA", {
   timeZone: OSLO,
   year: "numeric",
@@ -45,11 +45,11 @@ const osloParts = new Intl.DateTimeFormat("en-CA", {
 const part = (type: string) =>
   osloParts.find((row) => row.type === type)?.value ?? "";
 
-const localDate = `${part("year")}-${part("month")}-${part("day")}`;
+let localDate = `${part("year")}-${part("month")}-${part("day")}`;
 const localTime = `${part("hour")}:${part("minute")}:${part("second")}`;
-const localDateTime = `${localDate}T${localTime}`;
+let localDateTime = `${localDate}T${localTime}`;
 const localMinute = Number(part("minute"));
-const stamp = capturedAt
+let stamp = capturedAt
   .replace(/[-:]/g, "")
   .replace(/\.\d{3}Z$/, "Z");
 
@@ -745,6 +745,24 @@ const [
   getApi(startsPath),
   getApi(driverChangesPath),
 ]);
+
+// Use completion of the entire response batch, not cron startup, for capture timing.
+const receivedAt = new Date();
+const startMs = targetStartTime && /(?:Z|[+-]\d{2}:\d{2})$/.test(targetStartTime)
+  ? Date.parse(targetStartTime) : NaN;
+if (!Number.isFinite(startMs) || receivedAt.getTime() >= startMs || receivedAt.getTime() < now.getTime()) {
+  console.warn("STATUS: MARKET_CAPTURE_TIME_UNSAFE", target.raceDayKey);
+  process.exit(0);
+}
+capturedAt = receivedAt.toISOString();
+const receivedParts = new Intl.DateTimeFormat("en-CA", {
+  timeZone: OSLO, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+}).formatToParts(receivedAt);
+const receivedPart = (type: string) => receivedParts.find(row => row.type === type)?.value ?? "";
+localDate = `${receivedPart("year")}-${receivedPart("month")}-${receivedPart("day")}`;
+localDateTime = `${localDate}T${receivedPart("hour")}:${receivedPart("minute")}:${receivedPart("second")}`;
+stamp = capturedAt.replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 
 const marketResult = unwrap(market.json);
 const startsResult = unwrap(starts.json);
