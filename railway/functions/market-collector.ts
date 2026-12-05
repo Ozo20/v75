@@ -307,12 +307,15 @@ function extractMeetings(payload: Json): Json[] {
       return [group];
     }
 
-    return [];
+    throw new Error("Unexpected race-day group shape");
   });
 
   const meetings: Json[] = [];
 
   for (const raceDay of raceDays) {
+    if (!raceDay || typeof raceDay.countryIsoCode !== "string" || typeof raceDay.isDomestic !== "boolean" || !Array.isArray(raceDay.pools)) {
+      throw new Error("Incomplete race-day calendar entry");
+    }
     if (
       raceDay?.countryIsoCode !== "NO" ||
       raceDay?.isDomestic !== true
@@ -574,7 +577,7 @@ const targetNeedsTimezoneUpgrade =
 // the existing cadence until publication and capture timing are validated.
 const lastDiscoveryMs = Date.parse(state?.lastDiscoveryAt ?? "");
 const capturedMs = Date.parse(capturedAt);
-const confirmedEmpty = state?.target === null &&
+const confirmedEmpty = state?.calendarValidated === true && state?.target === null &&
   Array.isArray(state?.meetings) && state.meetings.length === 0 &&
   Number.isFinite(lastDiscoveryMs) && Number.isFinite(capturedMs) &&
   capturedMs >= lastDiscoveryMs;
@@ -636,6 +639,7 @@ if (discoveryDue) {
     schemaVersion: "2.0",
     updatedAt: capturedAt,
     lastDiscoveryAt: capturedAt,
+    calendarValidated: true,
     discoveryEndpoint: path,
     meetings,
     target: nextTarget,
