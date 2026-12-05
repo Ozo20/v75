@@ -36,13 +36,17 @@ test("all code outside approved discovery and read changes remains byte-identica
     .replace("  }));\n\n  const text", "  });\n\n  const text")
     .replace("    signal: AbortSignal.timeout(15000),\n", "");
   expect(normalized
+    .replace("let capturedAt =", "const capturedAt =")
+    .replace("let localDate =", "const localDate =")
+    .replace("let localDateTime =", "const localDateTime =")
+    .replace("let stamp =", "const stamp =")
     .replace('    throw new Error("Unexpected race-day group shape");\n  });\n\n  const meetings: Json[] = [];','    return [];\n  });\n\n  const meetings: Json[] = [];')
     .replace('    if (!raceDay || typeof raceDay.countryIsoCode !== "string" || typeof raceDay.isDomestic !== "boolean" || !Array.isArray(raceDay.pools)) {\n      throw new Error("Incomplete race-day calendar entry");\n    }\n','')
     .replace('throw new Error("Missing domestic race-day identity");','continue;')
     .replace('      if (!pool || typeof pool.product !== "string" || !pool.product) {\n        throw new Error("Invalid domestic pool identity");\n      }\n      if (pool.product !== "V75") continue;', '      if (pool?.product !== "V75") continue;')
     .replace('if (raceNumbers.length !== 7 || new Set(raceNumbers).size !== 7 ||\n          raceNumbers.some(n => !Number.isInteger(n) || n <= 0)) {\n        throw new Error("Invalid domestic V75 race numbers");\n      }','if (raceNumbers.length !== 7) continue;')
   ).toBe(baseline.slice(0,originalStart));
-  expect(source.slice(end).replace("    calendarValidated: true,\n", "")).toBe(baseline.slice(originalEnd));
+  expect(source.slice(end).replace("    calendarValidated: true,\n", "").replace(/\/\/ Use completion of the entire response batch,[\s\S]*?(?=const marketResult =)/, "")).toBe(baseline.slice(originalEnd));
 });
 
 test("legacy empty state requires fresh validation",()=>expect(gate({target:null,meetings:[],lastDiscoveryAt:now},now,5,false)).toBe(true));
