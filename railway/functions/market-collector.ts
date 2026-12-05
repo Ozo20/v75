@@ -444,6 +444,18 @@ function extractMeetings(payload: Json): Json[] {
   );
 }
 
+// Only explicit date groups establish coverage; an empty array proves no horizon.
+function calendarCoverage(payload: Json, fromDate: string, toDate: string): boolean {
+  const root = unwrap(payload);
+  if (!Array.isArray(root)) return false;
+  const dates = new Set(root.filter(group => Array.isArray(group?.raceDays) &&
+    typeof group?.date === "string").map(group => group.date.slice(0, 10)));
+  for (let day = fromDate; day <= toDate; day = addDays(day, 1)) {
+    if (!dates.has(day)) return false;
+  }
+  return true;
+}
+
 function selectTarget(meetings: Json[]): Json | null {
   const candidates = meetings
     .filter((row) => {
@@ -583,12 +595,14 @@ const targetNeedsTimezoneUpgrade =
 // the existing cadence until publication and capture timing are validated.
 const lastDiscoveryMs = Date.parse(state?.lastDiscoveryAt ?? "");
 const capturedMs = Date.parse(capturedAt);
-const confirmedEmpty = state?.calendarValidated === true && state?.target === null &&
+const confirmedEmpty = state?.calendarValidated === true && state?.calendarCoverageComplete === true && state?.target === null &&
   Array.isArray(state?.meetings) && state.meetings.length === 0 &&
   Number.isFinite(lastDiscoveryMs) && Number.isFinite(capturedMs) &&
   capturedMs >= lastDiscoveryMs;
-const emptyDiscoveryDue = !confirmedEmpty ||
-  capturedMs - lastDiscoveryMs >= 6 * 60 * 60 * 1000;
+const emptyDiscoveryDue = !Number.isFinite(lastDiscoveryMs) ||
+  !Number.isFinite(capturedMs) || capturedMs < lastDiscoveryMs ||
+  state?.calendarValidated !== true ||
+  capturedMs - lastDiscoveryMs >= (confirmedEmpty ? 360 : 30) * 60 * 1000;
 const discoveryDue =
   state === null ||
   targetNeedsTimezoneUpgrade ||
@@ -605,6 +619,7 @@ if (discoveryDue) {
   const discovery = await getApi(path);
   const meetings = extractMeetings(discovery.json);
   const nextTarget = selectTarget(meetings);
+  const calendarCoverageComplete = calendarCoverage(discovery.json, fromDate, toDate);
 
   const discoveryBase = `discovery/${localDate}/${stamp}`;
 
@@ -625,6 +640,7 @@ if (discoveryDue) {
       toDate,
       endpoint: path,
       responseSha256: await sha256(discovery.text),
+      calendarCoverageComplete,
       v75PoolsFound: meetings.length,
       target: nextTarget,
       guardrails: {
@@ -646,6 +662,7 @@ if (discoveryDue) {
     updatedAt: capturedAt,
     lastDiscoveryAt: capturedAt,
     calendarValidated: true,
+    calendarCoverageComplete,
     discoveryEndpoint: path,
     meetings,
     target: nextTarget,
